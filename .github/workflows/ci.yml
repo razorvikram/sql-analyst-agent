@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - name: Unit tests (LLM mocked)
+        run: pytest -q
+
+  eval:
+    # Runs the real agent against the golden set when a GROQ_API_KEY repository secret exists.
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python data/make_db.py
+      - name: Execution-accuracy gate
+        if: env.GROQ_API_KEY != ''
+        run: python eval/run_eval.py --no-mlflow --min-acc 0.80
+      - name: Skip note
+        if: env.GROQ_API_KEY == ''
+        run: echo "No GROQ_API_KEY secret set; skipping live eval."
